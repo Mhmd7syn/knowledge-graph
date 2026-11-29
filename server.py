@@ -773,6 +773,7 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
             return snippet
 
         for root, dirs, files in os.walk(GRAPH_DIR):
+            dirs[:] = [d for d in dirs if not d.startswith((".", "__"))]
             folder = Path(root)
             if folder.name.startswith((".", "__")):
                 continue
@@ -1114,6 +1115,7 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
         completed = 0
         needs_review = 0
         for root, dirs, files in os.walk(GRAPH_DIR):
+            dirs[:] = [d for d in dirs if not d.startswith((".", "__"))]
             rpath = Path(root)
             if rpath.name.startswith((".", "__")):
                 continue
@@ -1147,6 +1149,7 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
         """Return flat list of all canonical stations for shortcut selection."""
         stations = []
         for root, dirs, files in os.walk(GRAPH_DIR):
+            dirs[:] = [d for d in dirs if not d.startswith((".", "__"))]
             rpath = Path(root)
             if rpath == GRAPH_DIR or rpath.name.startswith((".", "__")):
                 continue
