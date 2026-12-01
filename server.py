@@ -1483,13 +1483,18 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
             return
 
         safe_filename = Path(filename).name
-        if not safe_filename or safe_filename in CORE_NODE_FILES or safe_filename in IGNORED_SYSTEM_FILES:
+        protected_files_lower = {f.lower() for f in CORE_NODE_FILES | IGNORED_SYSTEM_FILES}
+        if not safe_filename or safe_filename.lower() in protected_files_lower:
             self._send_json(400, {"error": "Invalid filename or cannot overwrite core node files"})
             return
 
         try:
             node_dir = self._resolve_graph_folder(raw_path)
             canonical_dir, _, _ = self._resolve_shortcut(node_dir)
+            for existing in canonical_dir.iterdir():
+                if existing.is_file() and existing.name.lower() == safe_filename.lower():
+                    self._send_json(400, {"error": f"File '{existing.name}' already exists in folder"})
+                    return
             target_file = canonical_dir / safe_filename
 
             if "," in b64_content:
