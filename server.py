@@ -554,7 +554,23 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
                         start_idx += 1
 
                 adjusted_lines = []
+                fence_char = None
+                fence_len = 0
                 for line in lines[start_idx:]:
+                    if fence_char is not None:
+                        adjusted_lines.append(line)
+                        if re.match(rf"^ {{0,3}}{re.escape(fence_char)}{{{fence_len},}}\s*$", line):
+                            fence_char = None
+                            fence_len = 0
+                        continue
+
+                    m_open = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+                    if m_open and not (m_open.group(1)[0] == "`" and "`" in m_open.group(2)):
+                        fence_char = m_open.group(1)[0]
+                        fence_len = len(m_open.group(1))
+                        adjusted_lines.append(line)
+                        continue
+
                     m_head = re.match(r"^(#{1,6})\s+(.*)$", line)
                     if m_head:
                         orig_level = len(m_head.group(1))
