@@ -256,6 +256,71 @@
     }
   }
 
+  function showNotification(message, { icon = 'ℹ️', duration = 5000 } = {}) {
+    let container = document.getElementById('toast-container');
+    if (!container) {
+      container = document.createElement('div');
+      container.id = 'toast-container';
+      container.className = 'toast-container';
+      container.setAttribute('aria-live', 'polite');
+      container.setAttribute('aria-atomic', 'true');
+      document.body.appendChild(container);
+    }
+
+    const toast = document.createElement('div');
+    toast.className = 'toast-notification';
+    toast.setAttribute('role', 'status');
+
+    const iconEl = document.createElement('span');
+    iconEl.className = 'toast-icon';
+    iconEl.textContent = icon;
+
+    const msgEl = document.createElement('span');
+    msgEl.className = 'toast-message';
+    msgEl.textContent = message;
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'toast-close';
+    closeBtn.setAttribute('aria-label', 'Dismiss notification');
+    closeBtn.textContent = '×';
+
+    let dismissTimer = null;
+    const dismiss = () => {
+      if (dismissTimer) {
+        clearTimeout(dismissTimer);
+        dismissTimer = null;
+      }
+      toast.classList.remove('is-visible');
+      setTimeout(() => {
+        if (toast.parentNode) toast.parentNode.removeChild(toast);
+      }, 200);
+    };
+
+    closeBtn.addEventListener('click', dismiss);
+
+    toast.appendChild(iconEl);
+    toast.appendChild(msgEl);
+    toast.appendChild(closeBtn);
+    container.appendChild(toast);
+
+    requestAnimationFrame(() => {
+      toast.classList.add('is-visible');
+    });
+
+    if (duration > 0) {
+      dismissTimer = setTimeout(dismiss, duration);
+    }
+  }
+
+  function notifyIfNoChildrenOnComplete(node, newStatus) {
+    if (newStatus !== 'completed' || !node) return;
+    const hasChildren = Array.isArray(node.children) && node.children.length > 0;
+    if (hasChildren) return;
+    const label = node.title || node.id || 'this node';
+    showNotification(`No child stations created for "${label}".`);
+  }
+
   async function setNodeStatus(newStatus) {
     if (!currentNode) return;
     const relPath = currentNode.relPath;
@@ -289,6 +354,7 @@
           nodeCache[relPath] = data.node;
           currentNode = data.node;
           patchParentCardDOM(data.node);
+          notifyIfNoChildrenOnComplete(data.node, newStatus);
         }
         fullGraphTreeData = null;
         updateProgressStats();
@@ -332,6 +398,7 @@
           nodeCache[relPath] = data.node;
           currentNode = data.node;
           patchParentCardDOM(data.node);
+          notifyIfNoChildrenOnComplete(data.node, newStatus);
         }
         fullGraphTreeData = null;
         updateNextNodeRecommendation(relPath);
@@ -375,6 +442,7 @@
         if (data.node) {
           nodeCache[childRelPath] = data.node;
           patchChildCardDOM(childRelPath, data.node);
+          notifyIfNoChildrenOnComplete(data.node, newStatus);
         }
         fullGraphTreeData = null;
         updateNextNodeRecommendation(getCurrentRelPath());
@@ -418,6 +486,7 @@
         if (data.node) {
           nodeCache[childRelPath] = data.node;
           patchChildCardDOM(childRelPath, data.node);
+          notifyIfNoChildrenOnComplete(data.node, newStatus);
         }
         fullGraphTreeData = null;
         updateProgressStats();
@@ -1218,7 +1287,7 @@
     }
 
     if (!content) {
-      const nodeTitle = cachedNode ? cachedNode.title : '';
+      const nodeTitle = (nodeCache[relPath] && nodeCache[relPath].title) || '';
       content = docType === 'info'
         ? `# ${nodeTitle}\n\n**Status:** todo\n\n`
         : `# ${nodeTitle} — Notes\n\n`;
@@ -1249,7 +1318,6 @@
   function updateDocSwitchTabs(docType) {
     const btnInfo = document.getElementById('btn-doc-info');
     const btnNotes = document.getElementById('btn-doc-notes');
-    const btnExtract = document.getElementById('btn-doc-extract');
     if (!btnInfo || !btnNotes) return;
 
     if (docType === 'info') {
@@ -1258,10 +1326,6 @@
     } else {
       btnNotes.classList.add('active');
       btnInfo.classList.remove('active');
-    }
-
-    if (btnExtract) {
-      btnExtract.style.display = docType === 'notes' ? 'inline-flex' : 'none';
     }
   }
 
@@ -1333,14 +1397,26 @@
     );
   }
 
+  function stripInfoMetadataLines(markdownText) {
+    return markdownText
+      .replace(/\r\n/g, '\n')
+      .replace(/^[ \t]*(?:\*\*)?(?:Status|Completed(?:\s*Date|_at)?|Priority|Badge)(?:\*\*)?:\s*[^\n]*(?:\n|$)/gim, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
   function renderMarkdownContent(markdownText, targetEl) {
+    const textToRender = (targetEl && targetEl.id === 'md-rendered-view' && activeDocType === 'info')
+      ? stripInfoMetadataLines(markdownText)
+      : markdownText;
+
     let html = '';
     if (window.marked && typeof window.marked.parse === 'function') {
-      html = window.marked.parse(markdownText);
+      html = window.marked.parse(textToRender);
     } else if (window.marked && typeof window.marked === 'function') {
-      html = window.marked(markdownText);
+      html = window.marked(textToRender);
     } else {
-      html = `<pre style="white-space: pre-wrap;">${markdownText}</pre>`;
+      html = `<pre style="white-space: pre-wrap;">${textToRender}</pre>`;
     }
 
     targetEl.innerHTML = html;
@@ -3459,7 +3535,9 @@
     // Extract Modal Controls
     const btnDocExtract = document.getElementById('btn-doc-extract');
     if (btnDocExtract) {
-      btnDocExtract.onclick = () => {
+      btnDocExtract.onclick = (e) => {
+        e.stopPropagation();
+        closeAllOverflowDropdowns();
         openExtractModal(activeModalNodeRelPath || (currentNode && currentNode.relPath) || '');
       };
     }

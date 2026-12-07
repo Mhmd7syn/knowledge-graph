@@ -125,9 +125,6 @@
             <button class="btn-doc-tab" id="btn-doc-notes" title="View & edit notes.md">📝 Notes</button>
           </div>
 
-          <!-- Extract Button: Appears only when viewing notes -->
-          <button type="button" class="btn-doc-extract" id="btn-doc-extract" style="display: none;" title="Extract all descendant notes into a consolidated view or PDF">📑 Extract Notes</button>
-
           <!-- Mode Tabs: Rendered vs Edit -->
           <div class="summary-mode-tabs">
             <button class="btn-tab active" id="btn-tab-preview">👁️ Rendered</button>
@@ -140,6 +137,10 @@
               <span class="overflow-dots">⋮</span>
             </button>
             <div class="station-dropdown-menu" id="modal-station-overflow-dropdown" role="menu" style="display: none;">
+              <button type="button" class="dropdown-item" id="btn-doc-extract" role="menuitem" title="Extract all descendant notes into a consolidated view or PDF">
+                <span class="dropdown-item-icon">📑</span>
+                <span>Extract Notes</span>
+              </button>
               <button type="button" class="dropdown-item" id="btn-modal-rename-station" role="menuitem">
                 <span class="dropdown-item-icon">✏️</span>
                 <span>Rename</span>
@@ -441,6 +442,9 @@
       </div>
     </div>
   </div>
+
+  <!-- Toast Notification Container -->
+  <div class="toast-container" id="toast-container" aria-live="polite" aria-atomic="true"></div>
 
   <!-- Hidden File Input for Extra File Uploads -->
   <input type="file" id="extra-file-input" style="display: none;" multiple>
