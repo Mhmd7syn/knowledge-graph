@@ -355,9 +355,18 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
                         "ext": f.suffix.lstrip(".").lower()
                     })
 
-        # Read info and notes content from canonical folder
+        # Read (or lazily create) info and notes content from canonical folder
+        is_station = canonical_folder != GRAPH_DIR and canonical_folder.exists() and canonical_folder.is_dir()
+
         info_content = ""
-        if info_file.exists():
+        if is_station and not info_file.exists():
+            try:
+                info_content = f"# {default_title}\n\n**Status:** todo\n\n"
+                with open(info_file, "w", encoding="utf-8") as f:
+                    f.write(info_content)
+            except Exception:
+                pass
+        elif info_file.exists():
             try:
                 with open(info_file, "r", encoding="utf-8") as f:
                     info_content = f.read()
@@ -365,7 +374,14 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
                 pass
 
         notes_content = ""
-        if notes_file.exists():
+        if is_station and not notes_file.exists():
+            try:
+                notes_content = f"# {title}\n\n"
+                with open(notes_file, "w", encoding="utf-8") as f:
+                    f.write(notes_content)
+            except Exception:
+                pass
+        elif notes_file.exists():
             try:
                 with open(notes_file, "r", encoding="utf-8") as f:
                     notes_content = f.read()
@@ -602,18 +618,18 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
 
     def _find_next_node(self, start_dir: Path | None = None, current_path: str = "") -> dict:
         """
-        Stateless, top-down recursive descent recommendation engine based on Effective Progress:
-        - For any station/folder N: Progress(N) = (Completed(N) / Total(N)) / Priority_Weight(N)
+        Stateless, top-down recursive descent recommendation engine based on Priority-Weighted Remaining Work:
+        - For any station/folder N: Score(N) = Priority_Weight(N) * (1 - Completed(N) / Total(N))
         - Priority Weights: high: 2.0, normal: 1.0, low: 0.5 (default: 1.0)
         - Completed: status == 'completed'
-        - Completed & Total counts computed per subtree.
+        - Completed & Total counts include the node itself plus its subtree.
         - Traversal:
           1. Start at start_dir (defaults to GRAPH_DIR root).
-          2. If start_dir itself is an uncompleted station (not root), return it as Next Node.
+          2. If start_dir itself is an uncompleted station, return it as Next Node.
           3. For each child station of the current node, compute completed and total counts in subtree.
              Filter out children that have no pending work (completed == total).
-          4. Sort remaining eligible children by:
-             (completed / (total * weight), -weight, title.lower())
+          4. Pick the top-ranked eligible child by:
+             (-weight * (1 - completed / total), 0 if status != 'todo' else 1, title.lower())
           5. Pick top-ranked child:
              - If completed: recurse into its children.
              - If uncompleted: return as Next Node.
@@ -631,19 +647,18 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
                 "message": "Station directory does not exist."
             }
 
-        # If start_dir is a specific station (not root) and is uncompleted, it is the next node
-        if start_dir != GRAPH_DIR:
-            c_start, _, _ = self._resolve_shortcut(start_dir)
-            _, _, s_stat, _ = self._parse_info_md(c_start / "info.md", start_dir.name)
-            if s_stat != "completed":
-                node_dict = self._build_recommended_node(start_dir, is_curr=True)
-                return {
-                    "found": True,
-                    "isCurrentNode": True,
-                    "allCompleted": False,
-                    "node": node_dict,
-                    "message": None
-                }
+        # If start_dir is uncompleted, it is the next node
+        c_start, _, _ = self._resolve_shortcut(start_dir)
+        _, _, s_stat, _ = self._parse_info_md(c_start / "info.md", start_dir.name)
+        if s_stat != "completed":
+            node_dict = self._build_recommended_node(start_dir, is_curr=True)
+            return {
+                "found": True,
+                "isCurrentNode": True,
+                "allCompleted": False,
+                "node": node_dict,
+                "message": None
+            }
 
         def compute_subtree(folder: Path, visited: set) -> dict:
             c_folder, is_sc, target_rel = self._resolve_shortcut(folder)
@@ -677,11 +692,8 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
                     if c_sub["total"] > 0:
                         child_subtrees.append(c_sub)
 
-            self_total = 1 if folder != GRAPH_DIR else 0
-            self_comp = 1 if (is_comp and folder != GRAPH_DIR) else 0
-
-            tot = self_total + sum(c["total"] for c in child_subtrees)
-            comp = self_comp + sum(c["completed"] for c in child_subtrees)
+            tot = 1 + sum(c["total"] for c in child_subtrees)
+            comp = (1 if is_comp else 0) + sum(c["completed"] for c in child_subtrees)
 
             return {
                 "folder": folder,
@@ -692,32 +704,28 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
                 "weight": weight,
                 "is_completed": is_comp,
                 "completed": comp,
-                "total": max(1, tot) if folder != GRAPH_DIR else tot,
+                "total": tot,
                 "children": child_subtrees
             }
 
         root_stats = compute_subtree(start_dir, set())
 
         def descend(curr_stats: dict) -> Path | None:
-            eligible = [c for c in curr_stats["children"] if c["completed"] < c["total"]]
-            if not eligible:
-                return None
+            while curr_stats["is_completed"]:
+                eligible = [c for c in curr_stats["children"] if c["completed"] < c["total"]]
+                if not eligible:
+                    return None
 
-            eligible.sort(key=lambda c: (
-                c["completed"] / (c["total"] * c["weight"]),
-                -c["weight"],
-                c["title"].lower()
-            ))
+                curr_stats = min(
+                    eligible,
+                    key=lambda c: (
+                        -(c["weight"] * (1 - c["completed"] / c["total"])),
+                        0 if c["status"] != "todo" else 1,
+                        c["title"].lower()
+                    )
+                )
 
-            for candidate in eligible:
-                if candidate["is_completed"]:
-                    res = descend(candidate)
-                    if res is not None:
-                        return res
-                else:
-                    return candidate["folder"]
-
-            return None
+            return curr_stats["folder"]
 
         chosen_folder = descend(root_stats)
 
