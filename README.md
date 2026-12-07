@@ -13,15 +13,12 @@ A lightweight, offline-first, **Directory-as-Graph** visual knowledge platform a
 
 ## Highlights
 
-- **Directory-as-Graph Architecture:** The file system *is* the database. Every station is a folder on disk; nested child stations are subfolders.
-- **Markdown-First Content:** Every node is strictly governed by two core markdown documents:
-  - `info.md`: Node title, completion status (`todo`, `in-progress`, `completed`), learning outcomes, and curated links.
-  - `notes.md`: Personal study notes, code implementations, architectural insights, and LaTeX formulas.
-- **Focused Local Graph Canvas:** Smooth spline-connected local stage presenting strictly the active parent node and its immediate children, keeping cognitive load minimal.
-- **Single-Click Node Creation:** Add new child stations instantly via the interactive `+` action with direct disk persistence.
-- **Zero External Dependencies:** No `npm install`, no `pip install`. Runs directly on Python's built-in standard library with vendored offline libraries ([KaTeX](web/libs/katex.min.js) and [Marked.js](web/libs/marked.min.js)).
-- **Privacy-Decoupled Architecture:** Keep the engine open-source while storing your personal notes in a private repository or submodule.
-- **Local Disk Persistence:** Instant file updates, node additions, status changes, and file uploads write directly to disk with no intermediaries.
+- **Directory-as-Graph:** Folders on disk are stations; subfolders are child stations.
+- **Markdown-First:** Each node uses `info.md` (status, outcomes, links) and `notes.md` (study notes, code, LaTeX).
+- **Focused Local Canvas:** Displays only the active parent node and its immediate children.
+- **Single-Click Creation:** Add child stations via `+` with direct disk persistence.
+- **Zero Dependencies:** Pure Python stdlib backend; vendored offline [KaTeX](web/libs/katex.min.js) and [Marked.js](web/libs/marked.min.js).
+- **Private Notes Isolation:** Public engine with personal notes in a separate folder or private submodule.
 
 ---
 
@@ -79,17 +76,11 @@ git submodule add https://github.com/<your-username>/<your-private-repo>.git gra
 
 ## Node Design & Content Guidelines
 
-The roadmap content, progressive mastery structure, and station specifications follow strict design standards (automated agents should consult [`AGENTS.md`](AGENTS.md)):
+Station authoring standards are defined in [`AGENTS.md`](AGENTS.md):
 
-1. **Starter Node Scoping (Launchpad Only):** Every station's `info.md` provides only foundational orientation, core mental models, and initial setup. Advanced specializations, deep tooling, and detailed sub-disciplines belong strictly in child subfolders.
-2. **High-Yield Sourcing (3–4 Links Cap):** Strictly 3 to 4 links per station (e.g., 1 practice/sandbox, 1 quickstart/cheatsheet, 1 focused guide). Avoid encyclopedic link dumps; prioritize interactive platforms and active recall drills.
-3. **Clean Separation of Concerns:**
-   - `info.md`: Lightweight station metadata (`Status`), concise overview, actionable learning outcomes, self-check drills, and curated high-yield links.
-   - `notes.md`: Personal study notes, code implementations, architectural insights, and LaTeX formulas.
-4. **Node Anatomy Standard:** Every station natively enforces progressive mastery across three structured tiers:
-   - **Overview & Learning Outcomes:** Core mental models and 3–5 action-oriented learning targets.
-   - **Checkpoint Questions:** Active recall prompts formatted as Markdown checkboxes (`- [ ]`) to test retention from memory without looking at notes.
-   - **Lab / Project Target:** Practical application and problem-solving targets whose working derivation and solutions reside in `notes.md`.
+- **Launchpad Scoping:** `info.md` covers foundational orientation only; deeper topics belong in child folders.
+- **Max 4 Links:** Up to 4 practice-first, non-redundant links (fewer if sufficient) mapped to learning outcomes.
+- **`info.md` Structure:** `Overview & Learning Outcomes` → `Checkpoint` (`- [ ]`) → `Lab / Project` (practical exercise, logged in `notes.md`) → `Links & Resources`.
 
 ---
 

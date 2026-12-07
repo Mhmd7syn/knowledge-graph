@@ -410,6 +410,31 @@ class TestPriorityRecommendation(unittest.TestCase):
         self.assertTrue(d1["found"])
         self.assertEqual(d1["node"]["title"], "Apple Station")
 
+    def test_non_todo_status_tie_breaking(self):
+        """When progress and weight are equal, status != 'todo' beats 'todo' before alphabetical tie-breaking."""
+        sandbox = self.test_graph_dir / "non_todo_tie_test"
+        sandbox.mkdir(parents=True, exist_ok=True)
+        (sandbox / "info.md").write_text("# Non Todo Tie Test\n\n**Status:** completed\n", encoding="utf-8")
+
+        a_dir = sandbox / "a_todo"
+        a_dir.mkdir(parents=True, exist_ok=True)
+        (a_dir / "info.md").write_text("# Alpha Todo\n\n**Status:** todo\n**Priority:** normal\n", encoding="utf-8")
+
+        z_dir = sandbox / "z_prog"
+        z_dir.mkdir(parents=True, exist_ok=True)
+        (z_dir / "info.md").write_text("# Zebra Progress\n\n**Status:** in-progress\n**Priority:** normal\n", encoding="utf-8")
+
+        p_path = urllib.parse.quote("non_todo_tie_test")
+        _, d1 = self._get(f"/api/next-node?path={p_path}")
+        self.assertTrue(d1["found"])
+        self.assertEqual(d1["node"]["title"], "Zebra Progress")
+
+        # Complete Zebra Progress -> Alpha Todo is recommended next
+        self._post("/api/save-status", {"path": "non_todo_tie_test/z_prog", "status": "completed"})
+        _, d2 = self._get(f"/api/next-node?path={p_path}")
+        self.assertTrue(d2["found"])
+        self.assertEqual(d2["node"]["title"], "Alpha Todo")
+
     def test_all_completed_when_entire_graph_done(self):
         """When all nodes are completed, returns allCompleted: True and found: False."""
         sandbox = self.test_graph_dir / "all_done_test"

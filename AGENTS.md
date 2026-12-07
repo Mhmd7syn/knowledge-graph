@@ -7,25 +7,26 @@ You are an AI coding and content agent assisting with the **Knowledge Graph** re
 ## 1. Starter Node Scoping
 - **Launchpad Only:** Station `info.md` files provide only foundational orientation, core mental models, and initial setup—never encyclopedic or advanced mastery of child topics.
 - **Delegate Depth:** Advanced specializations, deep tooling, and detailed sub-disciplines belong strictly in child subfolders.
-- **Time Budget Cap:** Expected learning time for any single node must be strictly under 2 hours across theory, checkpoints, and the practical lab. Decompose any station exceeding 2 hours into child stations.
+- **Time Budget Cap:** Expected learning time for any single node must be strictly under 30 minutes across theory, checkpoints, and the practical lab so every station is quick to finish. Leave any extra info beyond 30 minutes to child stations.
 
-## 2. High-Yield Sourcing (3–4 Links Cap)
-- **Hard Cap:** Strictly 3 to 4 links per station (e.g., 1 practice/sandbox, 1 quickstart/cheatsheet, 1 focused guide). Avoid link dumping.
+## 2. High-Yield Sourcing (Max 4 Links)
+- **Hard Cap:** Up to 4 links per station (fewer if sufficient). Avoid link dumping.
 - **Practice & Brevity First:** Prioritize short, highly targeted resources, interactive platforms, active drills, and cheatsheets directly mapped to the node's learning outcomes over long-winded tutorials.
 - **Non-Redundant Coverage:** Links must cover all learning outcomes without repeating each other. Each source must target a distinct outcome or drill.
 - **Module Scoping for Long Courses:** If a comprehensive or multi-week course is the best resource, explicitly annotate the link label with the exact modules, weeks, or lessons to take (e.g., `[Course Name (Module X: Topic)]`) rather than prescribing the full course.
 
 ## 3. Formatting & Content Separation
-- **Minimal & Direct:** Zero filler text, conversational prose, or decorative emojis. Keep `info.md` crisp, scannable, and strictly structured.
+- **Minimal & Direct:** Zero filler text, conversational prose, or decorative emojis. Keep all files crisp, scannable, and strictly structured.
 - **Document Separation:**
   - `info.md`: System metadata (`Status`), foundational overview, `Learning Outcomes`, `Checkpoint` drills, and curated `Links & Resources`.
   - `notes.md`: Personal study notes, code implementations, architectural insights, and LaTeX formulas.
 
 ## 4. Node Anatomy Standard
-Every station `info.md` must enforce the 3 stages of progressive mastery natively through its document schema:
-1. **Overview & Learning Outcomes (Mental Model):** Concise introductory summary and 3–5 bulleted, action-oriented learning outcomes.
-2. **Checkpoint Questions (Active Recall):** 3–4 self-testing questions/prompts formatted as Markdown checkboxes (`- [ ]`) to test retention from memory without looking at notes.
-3. **Lab / Project Target (Practical Synthesis):** Practical application target (interactive exercise, reproducible lab, or code artifact) whose derivation and working notes are documented in `notes.md`.
+Every station `info.md` must follow this structure:
+1. **Overview & Learning Outcomes (Mental Model):** Concise introductory summary and 5 or fewer bulleted, action-oriented learning outcomes.
+2. **Checkpoint Questions (Active Recall):** 4 or fewer self-testing questions/prompts formatted as Markdown checkboxes (`- [ ]`) to test retention from memory without looking at notes.
+3. **Lab / Project (Practical Exercise):** Hands-on application (interactive exercise, reproducible lab, or code artifact) whose derivation and working notes are documented in `notes.md`.
+4. **Links & Resources:** Up to 4 curated, non-redundant links mapped to the learning outcomes.
 
 ---
 
