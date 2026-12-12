@@ -70,10 +70,10 @@ class TestBiDiSupport(unittest.TestCase):
         self.assertIn(".form-input {", self.css_content)
 
     def test_js_render_markdown_applies_dir_auto(self):
-        """Verify renderMarkdownContent sets dir='auto' on target element and block children."""
-        self.assertIn("targetEl.setAttribute('dir', 'auto');", self.js_content)
-        self.assertIn("querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, blockquote')", self.js_content)
-        self.assertIn("el.setAttribute('dir', 'auto');", self.js_content)
+        """Verify renderMarkdownContent uses detectBlockDirection() for target element and block children with table, td, th selector."""
+        self.assertIn("el.setAttribute('dir', detectBlockDirection(el));", self.js_content)
+        self.assertIn("targetEl.setAttribute('dir', detectBlockDirection(targetEl));", self.js_content)
+        self.assertIn("querySelectorAll('p, li, h1, h2, h3, h4, h5, h6, blockquote, table, td, th')", self.js_content)
 
     def test_js_render_markdown_opens_links_in_new_tab(self):
         """Verify renderMarkdownContent sets target='_blank' and rel='noopener noreferrer' on links."""

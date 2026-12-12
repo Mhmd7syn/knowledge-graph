@@ -242,25 +242,26 @@ class TestPriorityRecommendation(unittest.TestCase):
 
     def test_completion_percentage_catch_up_without_starvation(self):
         """
-        Verify:
-        Topic A (weight 2.0): 10/20 completed (50%) -> progress = 0.50 / 2.0 = 0.25.
-        Topic B (weight 1.0): 5/10 completed (50%) -> progress = 0.50 / 1.0 = 0.50.
-        New Topic C (weight 1.0): 0/10 completed (0%) -> progress = 0.0 / 1.0 = 0.0.
+        Verify Priority-Weighted Remaining Work scoring (weight * (1 - completed / total)):
+        - Topic A (weight 2.0): 11/21 completed -> score 2.0 * (10/21) = 0.9524
+        - Topic B (weight 1.0): 6/11 completed -> score 1.0 * (5/11) = 0.4545
+        - Topic C (weight 1.0): 1/11 completed -> score 1.0 * (10/11) = 0.9091
 
-        C starts at 0.0 -> recommended for station 1 (reaches 10% = 0.10) and station 2 (reaches 20% = 0.20).
-        Station 3 reaches 30% = 0.30 > 0.25.
-        Now Topic A (0.25) is lower than Topic C (0.30)!
-        Recommendation smoothly alternates back to Topic A without starving it for dozens of stations.
+        Step 1: Topic A (0.9524) > Topic C (0.9091) > Topic B (0.4545) -> recommends a_todo_01
+        Step 2: Complete a_todo_01 -> Topic A score drops to 2.0 * (9/21) = 0.8571 < Topic C (0.9091)
+                -> switches to c_todo_01
+        Step 3: Complete c_todo_01 -> Topic C score drops to 1.0 * (9/11) = 0.8182 < Topic A (0.8571)
+                -> switches back to a_todo_02
         """
         sandbox = self.test_graph_dir / "catch_up_test"
         sandbox.mkdir(parents=True, exist_ok=True)
         (sandbox / "info.md").write_text("# Catch Up Test\n\n**Status:** completed\n", encoding="utf-8")
 
-        # Topic A: High (weight 2.0), parent completed, 10 completed children, 10 todo children (total 21 stations)
+        # Topic A: High (weight 2.0), parent completed, 11 completed children, 10 todo children (total 21 stations)
         dir_a = sandbox / "topic_a"
         dir_a.mkdir(parents=True, exist_ok=True)
         (dir_a / "info.md").write_text("# Topic A\n\n**Status:** completed\n**Priority:** high\n", encoding="utf-8")
-        for i in range(1, 11):
+        for i in range(1, 12):
             ca = dir_a / f"a_comp_{i:02d}"
             ca.mkdir(parents=True, exist_ok=True)
             (ca / "info.md").write_text(f"# A Comp {i:02d}\n\n**Status:** completed\n", encoding="utf-8")
@@ -269,11 +270,11 @@ class TestPriorityRecommendation(unittest.TestCase):
             ca.mkdir(parents=True, exist_ok=True)
             (ca / "info.md").write_text(f"# A Todo {i:02d}\n\n**Status:** todo\n", encoding="utf-8")
 
-        # Topic B: Normal (weight 1.0), parent completed, 5 completed, 5 todo (total 11 stations)
+        # Topic B: Normal (weight 1.0), parent completed, 6 completed, 5 todo (total 11 stations)
         dir_b = sandbox / "topic_b"
         dir_b.mkdir(parents=True, exist_ok=True)
         (dir_b / "info.md").write_text("# Topic B\n\n**Status:** completed\n**Priority:** normal\n", encoding="utf-8")
-        for i in range(1, 6):
+        for i in range(1, 7):
             cb = dir_b / f"b_comp_{i:02d}"
             cb.mkdir(parents=True, exist_ok=True)
             (cb / "info.md").write_text(f"# B Comp {i:02d}\n\n**Status:** completed\n", encoding="utf-8")
@@ -282,10 +283,13 @@ class TestPriorityRecommendation(unittest.TestCase):
             cb.mkdir(parents=True, exist_ok=True)
             (cb / "info.md").write_text(f"# B Todo {i:02d}\n\n**Status:** todo\n", encoding="utf-8")
 
-        # Topic C: Normal (weight 1.0), parent completed, 0 completed, 10 todo (total 11 stations)
+        # Topic C: Normal (weight 1.0), parent completed, 1 completed, 10 todo (total 11 stations)
         dir_c = sandbox / "topic_c"
         dir_c.mkdir(parents=True, exist_ok=True)
         (dir_c / "info.md").write_text("# Topic C\n\n**Status:** completed\n**Priority:** normal\n", encoding="utf-8")
+        cc = dir_c / "c_comp_01"
+        cc.mkdir(parents=True, exist_ok=True)
+        (cc / "info.md").write_text("# C Comp 01\n\n**Status:** completed\n", encoding="utf-8")
         for i in range(1, 11):
             cc = dir_c / f"c_todo_{i:02d}"
             cc.mkdir(parents=True, exist_ok=True)
@@ -293,25 +297,22 @@ class TestPriorityRecommendation(unittest.TestCase):
 
         p_path = urllib.parse.quote("catch_up_test")
 
-        # 1. Topic C has progress = 1 / (11 * 1.0) = 0.091 (since dir_c is completed, comp=1, tot=11)
-        # Topic A progress = 11 / (21 * 2.0) = 0.2619
-        # Topic B progress = 6 / (11 * 1.0) = 0.545
-        # C is lowest -> recommends c_todo_01
+        # 1. Topic A: score = 2.0 * (10/21) = 0.9524
+        #    Topic C: score = 1.0 * (10/11) = 0.9091
+        #    Topic B: score = 1.0 * (5/11) = 0.4545
+        #    Topic A > Topic C > Topic B -> recommends a_todo_01
         _, d1 = self._get(f"/api/next-node?path={p_path}")
-        self.assertEqual(d1["node"]["id"], "c_todo_01")
+        self.assertEqual(d1["node"]["id"], "a_todo_01")
 
-        # Complete c_todo_01 -> Topic C comp = 2 / 11 = 0.1818 < 0.2619
-        self._post("/api/save-status", {"path": "catch_up_test/topic_c/c_todo_01", "status": "completed"})
+        # 2. Complete a_todo_01 -> Topic A: 2.0 * (9/21) = 0.8571 < Topic C (0.9091)
+        self._post("/api/save-status", {"path": "catch_up_test/topic_a/a_todo_01", "status": "completed"})
         _, d2 = self._get(f"/api/next-node?path={p_path}")
-        self.assertEqual(d2["node"]["id"], "c_todo_02")
+        self.assertEqual(d2["node"]["id"], "c_todo_01")
 
-        # Complete c_todo_02 -> Topic C comp = 3 / 11 = 0.2727 > 0.2619 (Topic A)!
-        self._post("/api/save-status", {"path": "catch_up_test/topic_c/c_todo_02", "status": "completed"})
-
-        # 3. Topic A (0.2619) is now LOWER than Topic C (0.2727)!
-        # Engine switches back to Topic A!
+        # 3. Complete c_todo_01 -> Topic C: 1.0 * (9/11) = 0.8182 < Topic A (0.8571)
+        self._post("/api/save-status", {"path": "catch_up_test/topic_c/c_todo_01", "status": "completed"})
         _, d3 = self._get(f"/api/next-node?path={p_path}")
-        self.assertEqual(d3["node"]["id"], "a_todo_01")
+        self.assertEqual(d3["node"]["id"], "a_todo_02")
 
     def test_recursive_descent_into_completed_parent(self):
         """When a top-ranked category is completed, traversal recurses to find the uncompleted child."""
