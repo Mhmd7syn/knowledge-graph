@@ -4,8 +4,8 @@ You are an AI coding and content agent assisting with the **Knowledge Graph** re
 
 ---
 
-## 1. Starter Node Scoping
-- **Launchpad Only:** Station `info.md` files provide only foundational orientation, core mental models, and initial setup—never encyclopedic or advanced mastery of child topics.
+## 1. Node Scoping
+- **Overview & Introduction Only:** Every station `info.md` provides only an overview/introduction (foundational orientation, core mental models, and initial setup)—never encyclopedic coverage or deep dives.
 - **Delegate Depth:** Advanced specializations, deep tooling, and detailed sub-disciplines belong strictly in child subfolders.
 - **Time Budget Cap:** Expected learning time for any single node must be strictly under 30 minutes across theory, checkpoints, and the practical lab so every station is quick to finish. Leave any extra info beyond 30 minutes to child stations.
 
@@ -14,6 +14,7 @@ You are an AI coding and content agent assisting with the **Knowledge Graph** re
 - **Practice & Brevity First:** Prioritize short, highly targeted resources, interactive platforms, active drills, and cheatsheets directly mapped to the node's learning outcomes over long-winded tutorials.
 - **Non-Redundant Coverage:** Links must cover all learning outcomes without repeating each other. Each source must target a distinct outcome or drill.
 - **Module Scoping for Long Courses:** If a comprehensive or multi-week course is the best resource, explicitly annotate the link label with the exact modules, weeks, or lessons to take (e.g., `[Course Name (Module X: Topic)]`) rather than prescribing the full course.
+- **Search for Best Overview:** When creating a new node, search for the best overview/introduction resources for the topic using popular courses and tutorials to identify the most effective entry-level materials covering foundational mental models.
 
 ## 3. Formatting & Content Separation
 - **Minimal & Direct:** Zero filler text, conversational prose, or decorative emojis. Keep all files crisp, scannable, and strictly structured.
