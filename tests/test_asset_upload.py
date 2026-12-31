@@ -157,6 +157,17 @@ class TestAssetUpload(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("not allowed", res.get("error", ""))
 
+    def test_upload_asset_rejects_svg(self):
+        """Uploading SVG is rejected (XSS risk)."""
+        svg_b64 = base64.b64encode(b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').decode("ascii")
+        status, res = self._post_json("/api/upload-asset", {
+            "path": "ml",
+            "filename": "malicious.svg",
+            "content": f"data:image/svg+xml;base64,{svg_b64}"
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("not allowed", res.get("error", ""))
+
     def test_upload_asset_rejects_invalid_filename(self):
         """Uploading invalid filename is rejected."""
         png_b64 = self._encode_image()
