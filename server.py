@@ -1837,7 +1837,7 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
 
         # Validate image file extension
         ext = Path(filename).suffix.lower()
-        allowed_exts = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico"}
+        allowed_exts = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif"}
         if ext not in allowed_exts:
             self._send_json(400, {"error": f"File type '{ext}' not allowed. Allowed: {', '.join(allowed_exts)}"})
             return

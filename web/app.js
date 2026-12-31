@@ -1440,11 +1440,12 @@
     });
 
     // Resolve relative asset paths (e.g., assets/image.png) to served URLs
-    if (currentNode && currentNode.relPath) {
+    if (currentNode && (currentNode.canonicalRelPath || currentNode.relPath)) {
+      const basePath = currentNode.canonicalRelPath || currentNode.relPath;
       targetEl.querySelectorAll('img').forEach(img => {
         const src = img.getAttribute('src');
         if (src && !src.startsWith('http') && !src.startsWith('/') && !src.startsWith('data:')) {
-          img.setAttribute('src', `/graph/${currentNode.relPath}/${src}`);
+          img.setAttribute('src', `/graph/${basePath}/${src}`);
         }
       });
     }
