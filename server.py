@@ -969,19 +969,61 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
             with open(info_path, "r", encoding="utf-8") as f:
                 content = f.read()
 
-            # 1. Update or insert status
-            pattern = re.compile(r"(\*\*Status:\*\*\s*)([a-zA-Z0-9_\-]+)", re.IGNORECASE)
-            if pattern.search(content):
-                updated = pattern.sub(rf"\g<1>{new_status}", content)
-            else:
-                pattern2 = re.compile(r"(status:\s*)([a-zA-Z0-9_\-]+)", re.IGNORECASE)
-                if pattern2.search(content):
-                    updated = pattern2.sub(rf"\g<1>{new_status}", content)
-                else:
-                    lines = content.splitlines()
-                    insert_idx = 1 if len(lines) > 1 else len(lines)
-                    lines.insert(insert_idx, f"**Status:** {new_status}")
-                    updated = "\n".join(lines)
+            lines = content.splitlines()
+            in_code_block = False
+            metadata_phase = True
+            status_updated = False
+
+            # Process line by line, only updating the first canonical metadata line outside code blocks
+            for i, line in enumerate(lines):
+                stripped = line.strip()
+
+                # Track fenced code blocks
+                if stripped.startswith("```"):
+                    in_code_block = not in_code_block
+                    continue
+
+                if in_code_block:
+                    continue
+
+                # Skip blank lines - they don't end metadata phase
+                if not stripped:
+                    continue
+
+                # Stop metadata phase on first body content line
+                if metadata_phase:
+                    lower_stripped = stripped.lower()
+                    is_metadata_line = (
+                        lower_stripped.startswith("**status:**") or
+                        lower_stripped.startswith("status:") or
+                        lower_stripped.startswith("**priority:**") or
+                        lower_stripped.startswith("priority:") or
+                        lower_stripped.startswith("**badge:**") or
+                        lower_stripped.startswith("badge:") or
+                        lower_stripped.startswith("**completed:**") or
+                        lower_stripped.startswith("completed:") or
+                        lower_stripped.startswith("completed date:") or
+                        lower_stripped.startswith("completed_at:")
+                    )
+                    if not is_metadata_line:
+                        # Only end metadata phase for non-title lines
+                        if not stripped.startswith("# "):
+                            metadata_phase = False
+                            continue
+                        # For title lines, continue in metadata phase
+                        else:
+                            continue
+
+                # Update status in the first canonical metadata line
+                if metadata_phase and not status_updated:
+                    lower_stripped = stripped.lower()
+                    if lower_stripped.startswith("**status:**") or lower_stripped.startswith("status:"):
+                        # Replace only the first occurrence
+                        lines[i] = re.sub(r"(?:\*\*Status:\*\*|Status:)[\s*]*[a-zA-Z0-9_\-]+", f"**Status:** {new_status}", line, count=1)
+                        status_updated = True
+                        continue
+
+            updated = "\n".join(lines)
 
             # 2. Update, preserve, or remove completion date
             comp_pattern = re.compile(r"(\*\*Completed:\*\*\s*)([0-9]{4}-[0-9]{2}-[0-9]{2})", re.IGNORECASE)
@@ -990,27 +1032,46 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
             if new_status == "completed":
                 date_to_write = completed_date_str or today_str
                 if comp_pattern.search(updated):
-                    updated = comp_pattern.sub(rf"\g<1>{date_to_write}", updated)
+                    updated = comp_pattern.sub(rf"\g<1>{date_to_write}", updated, count=1)
                 elif comp_pattern2.search(updated):
-                    updated = comp_pattern2.sub(rf"\g<1>{date_to_write}", updated)
+                    updated = comp_pattern2.sub(rf"\g<1>{date_to_write}", updated, count=1)
                 else:
-                    stat_match = re.search(r"(\*\*Status:\*\*[^\n]*)", updated, re.IGNORECASE)
-                    if stat_match:
-                        updated = updated[:stat_match.end()] + f"\n**Completed:** {date_to_write}" + updated[stat_match.end():]
-                    else:
-                        stat_match2 = re.search(r"(status:[^\n]*)", updated, re.IGNORECASE)
-                        if stat_match2:
-                            updated = updated[:stat_match2.end()] + f"\n**Completed:** {date_to_write}" + updated[stat_match2.end():]
+                    # Find the status line and add completion date after it
+                    lines = updated.splitlines()
+                    in_code_block = False
+                    for i, line in enumerate(lines):
+                        stripped = line.strip()
+                        lower_stripped = stripped.lower()
+                        if stripped.startswith("```"):
+                            in_code_block = not in_code_block
+                            continue
+                        if in_code_block:
+                            continue
+                        if lower_stripped.startswith("**status:**") or lower_stripped.startswith("status:"):
+                            lines.insert(i + 1, f"**Completed:** {date_to_write}")
+                            break
+                    updated = "\n".join(lines)
             elif new_status == "needs-review":
                 # Ensure the original completion date is preserved in metadata
                 if completed_date_str and not (comp_pattern.search(updated) or comp_pattern2.search(updated)):
-                    stat_match = re.search(r"(\*\*Status:\*\*[^\n]*)", updated, re.IGNORECASE)
-                    if stat_match:
-                        updated = updated[:stat_match.end()] + f"\n**Completed:** {completed_date_str}" + updated[stat_match.end():]
+                    lines = updated.splitlines()
+                    in_code_block = False
+                    for i, line in enumerate(lines):
+                        stripped = line.strip()
+                        lower_stripped = stripped.lower()
+                        if stripped.startswith("```"):
+                            in_code_block = not in_code_block
+                            continue
+                        if in_code_block:
+                            continue
+                        if lower_stripped.startswith("**status:**") or lower_stripped.startswith("status:"):
+                            lines.insert(i + 1, f"**Completed:** {completed_date_str}")
+                            break
+                    updated = "\n".join(lines)
             else:
-                # If reverting to todo or in-progress, strip completion metadata
-                updated = re.sub(r"\n?\*\*Completed:\*\*\s*[0-9]{4}-[0-9]{2}-[0-9]{2}", "", updated, flags=re.IGNORECASE)
-                updated = re.sub(r"\n?completed(?:\s*date|_at)?:\s*[0-9]{4}-[0-9]{2}-[0-9]{2}", "", updated, flags=re.IGNORECASE)
+                # If reverting to todo or in-progress, strip completion metadata (only first occurrence)
+                updated = re.sub(r"\n?\*\*Completed:\*\*\s*[0-9]{4}-[0-9]{2}-[0-9]{2}", "", updated, count=1, flags=re.IGNORECASE)
+                updated = re.sub(r"\n?completed(?:\s*date|_at)?:\s*[0-9]{4}-[0-9]{2}-[0-9]{2}", "", updated, count=1, flags=re.IGNORECASE)
 
             with open(info_path, "w", encoding="utf-8") as f:
                 f.write(updated)
@@ -1033,22 +1094,94 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
             with open(info_path, "r", encoding="utf-8") as f:
                 content = f.read()
 
-            pattern = re.compile(r"(\*\*Priority:\*\*\s*)([a-zA-Z0-9_\-]+)", re.IGNORECASE)
-            if pattern.search(content):
-                updated = pattern.sub(rf"\g<1>{prio}", content)
-            else:
-                pattern2 = re.compile(r"(priority:\s*)([a-zA-Z0-9_\-]+)", re.IGNORECASE)
-                if pattern2.search(content):
-                    updated = pattern2.sub(rf"\g<1>{prio}", content)
-                else:
-                    stat_match = re.search(r"(\*\*Status:\*\*[^\n]*)", content, re.IGNORECASE)
-                    if stat_match:
-                        updated = content[:stat_match.end()] + f"\n**Priority:** {prio}" + content[stat_match.end():]
-                    else:
-                        lines = content.splitlines()
-                        insert_idx = 1 if len(lines) > 1 else len(lines)
-                        lines.insert(insert_idx, f"**Priority:** {prio}")
-                        updated = "\n".join(lines)
+            lines = content.splitlines()
+            in_code_block = False
+            metadata_phase = True
+            priority_updated = False
+
+            # Process line by line, only updating the first canonical metadata line outside code blocks
+            for i, line in enumerate(lines):
+                stripped = line.strip()
+
+                # Track fenced code blocks
+                if stripped.startswith("```"):
+                    in_code_block = not in_code_block
+                    continue
+
+                if in_code_block:
+                    continue
+
+                if not stripped:
+                    continue
+
+                # Stop metadata phase on first body content line
+                if metadata_phase:
+                    lower_stripped = stripped.lower()
+                    is_metadata_line = (
+                        lower_stripped.startswith("**status:**") or
+                        lower_stripped.startswith("status:") or
+                        lower_stripped.startswith("**priority:**") or
+                        lower_stripped.startswith("priority:") or
+                        lower_stripped.startswith("**badge:**") or
+                        lower_stripped.startswith("badge:") or
+                        lower_stripped.startswith("**completed:**") or
+                        lower_stripped.startswith("completed:") or
+                        lower_stripped.startswith("completed date:") or
+                        lower_stripped.startswith("completed_at:")
+                    )
+                    if not is_metadata_line:
+                        metadata_phase = False
+                        continue
+
+                # Update priority in the first canonical metadata line
+                if metadata_phase and not priority_updated:
+                    lower_stripped = stripped.lower()
+                    if lower_stripped.startswith("**priority:**") or lower_stripped.startswith("priority:"):
+                        lines[i] = re.sub(r"(?:\*\*Priority:\*\*|Priority:)[\s*]*[a-zA-Z0-9_\-]+", f"**Priority:** {prio}", line, count=1)
+                        priority_updated = True
+                        continue
+
+            updated = "\n".join(lines)
+
+            # If no priority line found in metadata, insert after status line in metadata phase
+            if not priority_updated:
+                lines = updated.splitlines()
+                in_code_block = False
+                metadata_phase = True
+                for i, line in enumerate(lines):
+                    stripped = line.strip()
+                    lower_stripped = stripped.lower()
+                    if stripped.startswith("```"):
+                        in_code_block = not in_code_block
+                        continue
+                    if in_code_block:
+                        continue
+                    if not stripped:
+                        continue
+                    # Skip title line
+                    if stripped.startswith("# ") and metadata_phase:
+                        continue
+                    if metadata_phase:
+                        is_metadata_line = (
+                            lower_stripped.startswith("**status:**") or
+                            lower_stripped.startswith("status:") or
+                            lower_stripped.startswith("**priority:**") or
+                            lower_stripped.startswith("priority:") or
+                            lower_stripped.startswith("**badge:**") or
+                            lower_stripped.startswith("badge:") or
+                            lower_stripped.startswith("**completed:**") or
+                            lower_stripped.startswith("completed:") or
+                            lower_stripped.startswith("completed date:") or
+                            lower_stripped.startswith("completed_at:")
+                        )
+                        if not is_metadata_line:
+                            metadata_phase = False
+                            continue
+                        if lower_stripped.startswith("**status:**") or lower_stripped.startswith("status:"):
+                            lines.insert(i + 1, f"**Priority:** {prio}")
+                            priority_updated = True
+                            break
+                updated = "\n".join(lines)
 
             with open(info_path, "w", encoding="utf-8") as f:
                 f.write(updated)
@@ -1348,22 +1481,94 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
 
             if priority and str(priority).lower().strip() in ("high", "normal", "low"):
                 prio = str(priority).lower().strip()
-                patt = re.compile(r"(\*\*Priority:\*\*\s*)([a-zA-Z0-9_\-]+)", re.IGNORECASE)
-                if patt.search(content):
-                    content = patt.sub(rf"\g<1>{prio}", content)
-                else:
-                    patt2 = re.compile(r"(priority:\s*)([a-zA-Z0-9_\-]+)", re.IGNORECASE)
-                    if patt2.search(content):
-                        content = patt2.sub(rf"\g<1>{prio}", content)
-                    else:
-                        stat_match = re.search(r"(\*\*Status:\*\*[^\n]*)", content, re.IGNORECASE)
-                        if stat_match:
-                            content = content[:stat_match.end()] + f"\n**Priority:** {prio}" + content[stat_match.end():]
-                        else:
-                            lines = content.splitlines()
-                            insert_idx = 1 if len(lines) > 1 else len(lines)
-                            lines.insert(insert_idx, f"**Priority:** {prio}")
-                            content = "\n".join(lines)
+                lines = content.splitlines()
+                in_code_block = False
+                metadata_phase = True
+                priority_updated = False
+
+                # Process line by line, only updating the first canonical metadata line outside code blocks
+                for i, line in enumerate(lines):
+                    stripped = line.strip()
+
+                    # Track fenced code blocks
+                    if stripped.startswith("```"):
+                        in_code_block = not in_code_block
+                        continue
+
+                    if in_code_block:
+                        continue
+
+                    if not stripped:
+                        continue
+
+                    # Stop metadata phase on first body content line
+                    if metadata_phase:
+                        lower_stripped = stripped.lower()
+                        is_metadata_line = (
+                            lower_stripped.startswith("**status:**") or
+                            lower_stripped.startswith("status:") or
+                            lower_stripped.startswith("**priority:**") or
+                            lower_stripped.startswith("priority:") or
+                            lower_stripped.startswith("**badge:**") or
+                            lower_stripped.startswith("badge:") or
+                            lower_stripped.startswith("**completed:**") or
+                            lower_stripped.startswith("completed:") or
+                            lower_stripped.startswith("completed date:") or
+                            lower_stripped.startswith("completed_at:")
+                        )
+                        if not is_metadata_line:
+                            metadata_phase = False
+                            continue
+
+                    # Update priority in the first canonical metadata line
+                    if metadata_phase and not priority_updated:
+                        lower_stripped = stripped.lower()
+                        if lower_stripped.startswith("**priority:**") or lower_stripped.startswith("priority:"):
+                            lines[i] = re.sub(r"(?:\*\*Priority:\*\*|Priority:)[\s*]*[a-zA-Z0-9_\-]+", f"**Priority:** {prio}", line, count=1)
+                            priority_updated = True
+                            continue
+
+                content = "\n".join(lines)
+
+                # If no priority line found in metadata, insert after status line in metadata phase
+                if not priority_updated:
+                    lines = content.splitlines()
+                    in_code_block = False
+                    metadata_phase = True
+                    for i, line in enumerate(lines):
+                        stripped = line.strip()
+                        lower_stripped = stripped.lower()
+                        if stripped.startswith("```"):
+                            in_code_block = not in_code_block
+                            continue
+                        if in_code_block:
+                            continue
+                        if not stripped:
+                            continue
+                        # Skip title line in metadata phase, but don't end metadata phase
+                        if metadata_phase and stripped.startswith("# "):
+                            continue
+                        if metadata_phase:
+                            is_metadata_line = (
+                                lower_stripped.startswith("**status:**") or
+                                lower_stripped.startswith("status:") or
+                                lower_stripped.startswith("**priority:**") or
+                                lower_stripped.startswith("priority:") or
+                                lower_stripped.startswith("**badge:**") or
+                                lower_stripped.startswith("badge:") or
+                                lower_stripped.startswith("**completed:**") or
+                                lower_stripped.startswith("completed:") or
+                                lower_stripped.startswith("completed date:") or
+                                lower_stripped.startswith("completed_at:")
+                            )
+                            if not is_metadata_line:
+                                metadata_phase = False
+                                continue
+                            if lower_stripped.startswith("**status:**") or lower_stripped.startswith("status:"):
+                                lines.insert(i + 1, f"**Priority:** {prio}")
+                                priority_updated = True
+                                break
+                    content = "\n".join(lines)
 
             with open(info_file, "w", encoding="utf-8") as f:
                 f.write(content)
