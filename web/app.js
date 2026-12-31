@@ -1439,6 +1439,16 @@
       }
     });
 
+    // Resolve relative asset paths (e.g., assets/image.png) to served URLs
+    if (currentNode && currentNode.relPath) {
+      targetEl.querySelectorAll('img').forEach(img => {
+        const src = img.getAttribute('src');
+        if (src && !src.startsWith('http') && !src.startsWith('/') && !src.startsWith('data:')) {
+          img.setAttribute('src', `/graph/${currentNode.relPath}/${src}`);
+        }
+      });
+    }
+
     // Make checkpoint task checkboxes interactive
     targetEl.querySelectorAll('input[type="checkbox"]').forEach((cb, cbIndex) => {
       cb.removeAttribute('disabled');
@@ -1686,6 +1696,11 @@
       case 'math':
         replacement = selected ? `$${selected}$` : `$$\n\\mathcal{O}(N \\log N)\n$$`;
         break;
+      case 'image':
+        // Trigger file input click - async upload handled by event listener
+        const fileInput = document.getElementById('image-file-input');
+        if (fileInput) fileInput.click();
+        return;
       default:
         return;
     }
@@ -2071,6 +2086,105 @@
       };
       reader.readAsDataURL(file);
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Image Upload Handlers
+  // ---------------------------------------------------------------------------
+
+  async function handleImageFileSelected(e) {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !currentNode) return;
+
+    const relPath = currentNode.relPath;
+
+    for (const file of files) {
+      const reader = new FileReader();
+      reader.onload = async function (evt) {
+        const base64Data = evt.target.result;
+
+        try {
+          const res = await fetch('/api/upload-asset', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              path: relPath,
+              filename: file.name,
+              content: base64Data
+            })
+          });
+
+          const data = await res.json();
+          if (res.ok && data.success) {
+            insertImageMarkdown(data.markdownPath);
+          }
+        } catch (err) {
+          console.error('Image upload error:', err);
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // Reset file input so same file can be selected again
+    e.target.value = '';
+  }
+
+  async function handlePasteImage(e) {
+    if (!currentNode) return;
+
+    const items = e.clipboardData.items;
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        e.preventDefault();
+
+        const blob = item.getAsFile();
+        if (!blob) continue;
+
+        const timestamp = Date.now();
+        const ext = blob.type.split('/')[1] || 'png';
+        const filename = `pasted-${timestamp}.${ext}`;
+
+        const reader = new FileReader();
+        reader.onload = async function (evt) {
+          const base64Data = evt.target.result;
+
+          try {
+            const res = await fetch('/api/upload-asset', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                path: currentNode.relPath,
+                filename: filename,
+                content: base64Data
+              })
+            });
+
+            const data = await res.json();
+            if (res.ok && data.success) {
+              insertImageMarkdown(data.markdownPath);
+            }
+          } catch (err) {
+            console.error('Paste image upload error:', err);
+          }
+        };
+        reader.readAsDataURL(blob);
+        break; // Only handle first image
+      }
+    }
+  }
+
+  function insertImageMarkdown(relPath) {
+    const textarea = document.getElementById('md-textarea');
+    if (!textarea) return;
+
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const alt = '';
+    const markdown = `![${alt}](${relPath})`;
+
+    textarea.setRangeText(markdown, start, end, 'end');
+    textarea.focus();
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   // ---------------------------------------------------------------------------
@@ -3476,6 +3590,14 @@
     document.querySelectorAll('.btn-tool').forEach(btn => {
       btn.onclick = () => insertEditorFormatting(btn.getAttribute('data-tool'));
     });
+
+    // Image file input handler
+    const imageFileInput = document.getElementById('image-file-input');
+    if (imageFileInput) imageFileInput.onchange = handleImageFileSelected;
+
+    // Paste event listener for Ctrl+V image paste
+    const mdTextarea = document.getElementById('md-textarea');
+    if (mdTextarea) mdTextarea.addEventListener('paste', handlePasteImage);
 
     // Extra Files Modal Controls
     const btnCloseExtra = document.getElementById('btn-close-extra-files');

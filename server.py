@@ -34,6 +34,7 @@ GRAPH_DIR = Path(os.getenv("GRAPH_DIR", BASE_DIR / "graph")).resolve()
 TEMPLATE_DIR = BASE_DIR / "graph.template"
 CORE_NODE_FILES = {"info.md", "notes.md", "shortcut.json"}
 IGNORED_SYSTEM_FILES = {".DS_Store", "desktop.ini", "Thumbs.db", "AGENTS.md", "agents.md", "agent.md"}
+IGNORED_NODE_DIRS = {"assets"}  # Reserved non-node directories ignored everywhere in graph traversal
 PROTECTED_NODE_FILES_LOWER = {f.lower() for f in (CORE_NODE_FILES | IGNORED_SYSTEM_FILES)}
 REVIEW_DECAY_DAYS = 30  # 1 month spaced repetition decay threshold
 
@@ -366,7 +367,7 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
         # 1. Immediate subdirectories from canonical folder
         children = []
         if canonical_folder.exists() and canonical_folder.is_dir():
-            subdirs = [d for d in canonical_folder.iterdir() if d.is_dir() and not d.name.startswith((".", "__"))]
+            subdirs = [d for d in canonical_folder.iterdir() if d.is_dir() and not d.name.startswith((".", "__")) and d.name.lower() not in IGNORED_NODE_DIRS]
             for d in sorted(subdirs, key=lambda x: x.name.lower()):
                 c_canonical, c_is_shortcut, c_target_rel = self._resolve_shortcut(d)
                 c_title, c_badge, c_status, c_priority = self._parse_info_md(c_canonical / "info.md", d.name.replace("-", " ").replace("_", " ").title())
@@ -489,7 +490,7 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
         if canonical_resolved not in visited_ancestors:
             next_ancestors = visited_ancestors | {canonical_resolved}
             if canonical_folder.exists() and canonical_folder.is_dir():
-                subdirs = [d for d in canonical_folder.iterdir() if d.is_dir() and not d.name.startswith((".", "__"))]
+                subdirs = [d for d in canonical_folder.iterdir() if d.is_dir() and not d.name.startswith((".", "__")) and d.name.lower() not in IGNORED_NODE_DIRS]
                 for d in sorted(subdirs, key=lambda x: x.name.lower()):
                     children.append(self._scan_full_tree(d, depth + 1, next_ancestors))
 
@@ -562,7 +563,7 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
         if canonical_resolved not in visited_ancestors:
             next_ancestors = visited_ancestors | {canonical_resolved}
             if canonical_folder.exists() and canonical_folder.is_dir():
-                subdirs = [d for d in canonical_folder.iterdir() if d.is_dir() and not d.name.startswith((".", "__"))]
+                subdirs = [d for d in canonical_folder.iterdir() if d.is_dir() and not d.name.startswith((".", "__")) and d.name.lower() not in IGNORED_NODE_DIRS]
                 for d in sorted(subdirs, key=lambda x: x.name.lower()):
                     results.extend(self._extract_notes_dfs(d, depth + 1, next_ancestors))
 
@@ -743,7 +744,7 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
 
             child_subtrees = []
             if c_folder.exists() and c_folder.is_dir():
-                subdirs = [d for d in c_folder.iterdir() if d.is_dir() and not d.name.startswith((".", "__"))]
+                subdirs = [d for d in c_folder.iterdir() if d.is_dir() and not d.name.startswith((".", "__")) and d.name.lower() not in IGNORED_NODE_DIRS]
                 for d in sorted(subdirs, key=lambda x: x.name.lower()):
                     c_sub = compute_subtree(d, set(visited))
                     if c_sub["total"] > 0:
@@ -1285,7 +1286,7 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
                     if f.exists():
                         mtimes.append(int(f.stat().st_mtime))
 
-                subdirs = [d for d in canonical_dir.iterdir() if d.is_dir() and not d.name.startswith((".", "__"))]
+                subdirs = [d for d in canonical_dir.iterdir() if d.is_dir() and not d.name.startswith((".", "__")) and d.name.lower() not in IGNORED_NODE_DIRS]
                 mtimes.append(len(subdirs))
                 for d in subdirs:
                     mtimes.append(int(d.stat().st_mtime))
@@ -1314,9 +1315,9 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
         completed = 0
         needs_review = 0
         for root, dirs, files in os.walk(GRAPH_DIR):
-            dirs[:] = [d for d in dirs if not d.startswith((".", "__"))]
+            dirs[:] = [d for d in dirs if not d.startswith((".", "__")) and d.lower() not in IGNORED_NODE_DIRS]
             rpath = Path(root)
-            if rpath.name.startswith((".", "__")):
+            if rpath.name.startswith((".", "__")) or rpath.name.lower() in IGNORED_NODE_DIRS:
                 continue
             canonical_path, _, _ = self._resolve_shortcut(rpath)
             res = canonical_path.resolve()
@@ -1348,9 +1349,9 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
         """Return flat list of all canonical stations for shortcut selection."""
         stations = []
         for root, dirs, files in os.walk(GRAPH_DIR):
-            dirs[:] = [d for d in dirs if not d.startswith((".", "__"))]
+            dirs[:] = [d for d in dirs if not d.startswith((".", "__")) and d.lower() not in IGNORED_NODE_DIRS]
             rpath = Path(root)
-            if rpath == GRAPH_DIR or rpath.name.startswith((".", "__")):
+            if rpath == GRAPH_DIR or rpath.name.startswith((".", "__")) or rpath.name.lower() in IGNORED_NODE_DIRS:
                 continue
             if (rpath / "shortcut.json").exists():
                 continue
@@ -1465,6 +1466,8 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
             self._handle_share_node(payload)
         elif path in ("/api/upload-extra-file", "/api/upload-resource"):
             self._handle_upload_extra_file(payload)
+        elif path == "/api/upload-asset":
+            self._handle_upload_asset(payload)
         else:
             self._send_json(404, {"error": "API route not found"})
 
@@ -1722,6 +1725,11 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
                 self._send_json(400, {"error": "Name must contain alphanumeric characters"})
                 return
 
+            # Disallow creating a node named "assets" (reserved non-node directory)
+            if safe_child_id.lower() in IGNORED_NODE_DIRS:
+                self._send_json(400, {"error": f"'{safe_child_id}' is a reserved directory name"})
+                return
+
             child_dir = canonical_parent / safe_child_id
             if child_dir.exists():
                 self._send_json(400, {"error": f"Station named '{safe_child_id}' already exists here"})
@@ -1817,6 +1825,65 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
         except Exception as e:
             self._send_json(400, {"error": str(e)})
 
+    def _handle_upload_asset(self, payload: dict):
+        """Upload an image asset to <node>/assets/ and return relative markdown path."""
+        raw_path = payload.get("path", "")
+        filename = payload.get("filename", "").strip()
+        b64_content = payload.get("content", "")
+
+        if not filename:
+            self._send_json(400, {"error": "filename is required"})
+            return
+
+        # Validate image file extension
+        ext = Path(filename).suffix.lower()
+        allowed_exts = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico"}
+        if ext not in allowed_exts:
+            self._send_json(400, {"error": f"File type '{ext}' not allowed. Allowed: {', '.join(allowed_exts)}"})
+            return
+
+        safe_filename = Path(filename).name
+        if not safe_filename or safe_filename.startswith("."):
+            self._send_json(400, {"error": "Invalid filename"})
+            return
+
+        try:
+            node_dir = self._resolve_graph_folder(raw_path)
+            canonical_dir, _, _ = self._resolve_shortcut(node_dir)
+
+            # Create assets directory if it doesn't exist
+            assets_dir = canonical_dir / "assets"
+            assets_dir.mkdir(parents=True, exist_ok=True)
+
+            # Handle filename collisions by appending suffix
+            target_file = assets_dir / safe_filename
+            counter = 1
+            while target_file.exists():
+                stem = Path(safe_filename).stem
+                target_file = assets_dir / f"{stem}-{counter}{ext}"
+                counter += 1
+
+            if "," in b64_content:
+                b64_content = b64_content.split(",", 1)[1]
+
+            file_bytes = base64.b64decode(b64_content)
+            with open(target_file, "wb") as f:
+                f.write(file_bytes)
+
+            # Return relative markdown path from node root
+            rel_to_node = target_file.relative_to(canonical_dir).as_posix()
+            print(f"[Asset Uploaded]: {target_file} ({len(file_bytes)} bytes)")
+            self._send_json(200, {
+                "success": True,
+                "message": f"Image saved to assets/{target_file.name}",
+                "markdownPath": rel_to_node,
+                "url": f"graph/{target_file.relative_to(GRAPH_DIR).as_posix()}",
+                "size": len(file_bytes),
+                "ext": ext.lstrip(".")
+            })
+        except Exception as e:
+            self._send_json(400, {"error": str(e)})
+
     def _handle_rename_node(self, payload: dict):
         raw_path = payload.get("path", "").strip()
         new_title = payload.get("newTitle", "").strip()
@@ -1829,6 +1896,11 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
         safe_slug = self._slugify(new_slug) if new_slug else self._slugify(new_title)
         if not safe_slug:
             self._send_json(400, {"error": "Valid new title or slug is required"})
+            return
+
+        # Disallow renaming a node to "assets" (reserved non-node directory)
+        if safe_slug.lower() in IGNORED_NODE_DIRS:
+            self._send_json(400, {"error": f"'{safe_slug}' is a reserved directory name"})
             return
 
         try:
