@@ -1424,8 +1424,19 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
                     return
 
                 canonical_target, _, _ = self._resolve_shortcut(target_dir)
+
+                # Reject root target (matches _handle_share_node behavior)
+                if canonical_target.resolve() == GRAPH_DIR.resolve():
+                    self._send_json(400, {"error": "Cannot create shortcut pointing to root"})
+                    return
+
                 if canonical_target.resolve() == canonical_parent.resolve():
                     self._send_json(400, {"error": "Cannot create shortcut pointing to the parent station itself"})
+                    return
+
+                # Reject ancestor-descendant shortcut cycles
+                if canonical_parent.resolve().is_relative_to(canonical_target.resolve()):
+                    self._send_json(400, {"error": "Cannot create shortcut pointing to an ancestor of the parent station (cycle detected)"})
                     return
 
                 if not name:
@@ -1804,6 +1815,11 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
 
             if canonical_target.resolve() == canonical_parent.resolve():
                 self._send_json(400, {"error": "Cannot create shortcut pointing to the parent station itself"})
+                return
+
+            # Reject ancestor-descendant shortcut cycles
+            if canonical_parent.resolve().is_relative_to(canonical_target.resolve()):
+                self._send_json(400, {"error": "Cannot create shortcut pointing to an ancestor of the parent station (cycle detected)"})
                 return
 
             slug_base = custom_name if custom_name else target_dir.name
