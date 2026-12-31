@@ -274,6 +274,40 @@ class TestStationManagement(unittest.TestCase):
         self.assertIn("Cannot create shortcut pointing to the parent station itself", res.get("error", ""))
 
     # -------------------------------------------------------------------------
+    # 5. Add Child Shortcut Tests (Issue #27)
+    # -------------------------------------------------------------------------
+    def test_add_child_shortcut_root_target_rejected(self):
+        """_handle_add_child with isShortcut=True and targetPath='.' should reject root target."""
+        status, res = self._post_json("/api/add-child", {
+            "parentPath": "tech",
+            "isShortcut": True,
+            "targetPath": "."
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("Cannot create shortcut pointing to root", res.get("error", ""))
+
+    def test_add_child_shortcut_ancestor_cycle_rejected(self):
+        """_handle_add_child with isShortcut=True should reject ancestor-descendant cycles."""
+        # Try to create shortcut under tech/swe pointing to tech (ancestor)
+        status, res = self._post_json("/api/add-child", {
+            "parentPath": "tech/swe",
+            "isShortcut": True,
+            "targetPath": "tech"
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("cycle detected", res.get("error", ""))
+
+    def test_share_node_ancestor_cycle_rejected(self):
+        """_handle_share_node should reject ancestor-descendant shortcut cycles."""
+        # Try to create shortcut under tech/swe pointing to tech (ancestor)
+        status, res = self._post_json("/api/share-node", {
+            "targetPath": "tech",
+            "parentPath": "tech/swe"
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("cycle detected", res.get("error", ""))
+
+    # -------------------------------------------------------------------------
     # 4. Station Deletion Tests
     # -------------------------------------------------------------------------
     def test_delete_shortcut_keeps_canonical_safe(self):
