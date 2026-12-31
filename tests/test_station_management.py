@@ -273,8 +273,74 @@ class TestStationManagement(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("Cannot create shortcut pointing to the parent station itself", res.get("error", ""))
 
+    def test_share_node_ancestor_descendant_cycle_rejected(self):
+        # target=tech, parent=tech/swe (parent is descendant of target)
+        status, res = self._post_json("/api/share-node", {
+            "targetPath": "tech",
+            "parentPath": "tech/swe"
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("cycle detected", res.get("error", "").lower())
+
+        # target=tech, parent=tech/swe/sub (nested descendant)
+        status, res = self._post_json("/api/share-node", {
+            "targetPath": "tech",
+            "parentPath": "tech/swe"
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("cycle detected", res.get("error", "").lower())
+
     # -------------------------------------------------------------------------
-    # 4. Station Deletion Tests
+    # 5. Add Child Shortcut Cycle Guards (Issue #27)
+    # -------------------------------------------------------------------------
+    def test_add_child_shortcut_root_target_rejected(self):
+        status, res = self._post_json("/api/add-child", {
+            "parentPath": "tech",
+            "isShortcut": True,
+            "targetPath": "."
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("root", res.get("error", "").lower())
+
+        status, res = self._post_json("/api/add-child", {
+            "parentPath": "tech",
+            "isShortcut": True,
+            "targetPath": "graph"
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("root", res.get("error", "").lower())
+
+    def test_add_child_shortcut_ancestor_descendant_cycle_rejected(self):
+        # target=tech, parent=tech/swe (parent is descendant of target)
+        status, res = self._post_json("/api/add-child", {
+            "parentPath": "tech/swe",
+            "isShortcut": True,
+            "targetPath": "tech"
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("cycle detected", res.get("error", "").lower())
+
+        # target=tech, parent=tech/swe/sub (nested descendant)
+        status, res = self._post_json("/api/add-child", {
+            "parentPath": "tech/swe",
+            "isShortcut": True,
+            "targetPath": "tech"
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("cycle detected", res.get("error", "").lower())
+
+    def test_add_child_shortcut_self_parent_rejected(self):
+        # target=tech, parent=tech (same)
+        status, res = self._post_json("/api/add-child", {
+            "parentPath": "tech",
+            "isShortcut": True,
+            "targetPath": "tech"
+        })
+        self.assertEqual(status, 400)
+        self.assertIn("parent station itself", res.get("error", ""))
+
+    # -------------------------------------------------------------------------
+    # 6. Station Deletion Tests
     # -------------------------------------------------------------------------
     def test_delete_shortcut_keeps_canonical_safe(self):
         status, res = self._post_json("/api/delete-node", {
