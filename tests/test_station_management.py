@@ -7,6 +7,7 @@ Tests pure Python standard library HTTP endpoints in server.py.
 import os
 import sys
 import json
+import re
 import shutil
 import tempfile
 import threading
@@ -388,6 +389,127 @@ class TestStationManagement(unittest.TestCase):
         # swe-link is a shortcut, empty_folder has no info.md
         self.assertNotIn("business/swe-link", station_paths)
         self.assertNotIn("tech/empty_folder", station_paths)
+
+    # -------------------------------------------------------------------------
+    # 6. Metadata Parsing Tests (Issue #34)
+    # -------------------------------------------------------------------------
+    def test_parse_info_md_ignores_status_priority_in_prose_and_code_blocks(self):
+        """_parse_info_md should only parse metadata from header, not body prose or code blocks."""
+        test_dir = self.test_graph_dir / "parse_test"
+        test_dir.mkdir()
+        info_file = test_dir / "info.md"
+        info_file.write_text(
+            "# HTTP Basics\n\n"
+            "**Status:** completed\n"
+            "**Priority:** high\n\n"
+            "## Overview\n"
+            "Check response `status: 200` and `priority: low`.\n\n"
+            "```python\n"
+            "response = requests.get(url)\n"
+            "print(f'status: {response.status_code}')\n"
+            "```\n",
+            encoding="utf-8",
+        )
+
+        # Use internal handler to parse
+        handler = GraphRequestHandler.__new__(GraphRequestHandler)
+        title, badge, status, priority = handler._parse_info_md(info_file, "Fallback")
+        self.assertEqual(title, "HTTP Basics")
+        self.assertEqual(status, "completed")  # Not "200"
+        self.assertEqual(priority, "high")     # Not "low"
+
+    def test_parse_info_md_validates_status_values(self):
+        """_parse_info_md should only accept known status values."""
+        test_dir = self.test_graph_dir / "status_val_test"
+        test_dir.mkdir()
+        info_file = test_dir / "info.md"
+        info_file.write_text(
+            "# Test\n\n"
+            "**Status:** invalid_status_value\n"
+            "**Priority:** normal\n",
+            encoding="utf-8",
+        )
+
+        handler = GraphRequestHandler.__new__(GraphRequestHandler)
+        title, badge, status, priority = handler._parse_info_md(info_file, "Fallback")
+        self.assertEqual(status, "todo")  # Default when invalid
+
+    def test_update_status_in_info_md_only_updates_metadata_line(self):
+        """_update_status_in_info_md should only update the canonical metadata line."""
+        test_dir = self.test_graph_dir / "update_test"
+        test_dir.mkdir()
+        info_file = test_dir / "info.md"
+        info_file.write_text(
+            "# Test\n\n"
+            "**Status:** todo\n"
+            "**Priority:** normal\n\n"
+            "## Body\n"
+            "Some text with status: 200 and status: pending\n"
+            "```\nstatus: 200\n```\n",
+            encoding="utf-8",
+        )
+
+        handler = GraphRequestHandler.__new__(GraphRequestHandler)
+        handler._update_status_in_info_md(info_file, "completed")
+
+        content = info_file.read_text(encoding="utf-8")
+        # Should update the metadata line
+        self.assertIn("**Status:** completed", content)
+        # Should NOT update body prose
+        self.assertIn("status: 200", content)
+        # Should NOT update code block
+        self.assertIn("status: 200", content)
+
+    def test_update_priority_in_info_md_only_updates_metadata_line(self):
+        """_update_priority_in_info_md should only update the canonical metadata line."""
+        test_dir = self.test_graph_dir / "update_prio_test"
+        test_dir.mkdir()
+        info_file = test_dir / "info.md"
+        info_file.write_text(
+            "# Test\n\n"
+            "**Status:** todo\n"
+            "**Priority:** normal\n\n"
+            "## Body\n"
+            "Config: priority: low\n"
+            "```\npriority: high\n```\n",
+            encoding="utf-8",
+        )
+
+        handler = GraphRequestHandler.__new__(GraphRequestHandler)
+        handler._update_priority_in_info_md(info_file, "high")
+
+        content = info_file.read_text(encoding="utf-8")
+        # Should update the metadata line
+        self.assertIn("**Priority:** high", content)
+        # Should NOT update body prose
+        self.assertIn("priority: low", content)
+        # Should NOT update code block
+        self.assertIn("priority: high", content)
+
+    def test_handle_save_info_priority_only_updates_metadata(self):
+        """_handle_save_info should only update priority in metadata header."""
+        test_dir = self.test_graph_dir / "save_test"
+        test_dir.mkdir()
+        info_file = test_dir / "info.md"
+        info_file.write_text(
+            "# Test\n\n"
+            "**Status:** todo\n"
+            "**Priority:** normal\n\n"
+            "## Body\n"
+            "Default priority: low\n",
+            encoding="utf-8",
+        )
+
+        # Call _handle_save_info through the HTTP API
+        payload = {"path": "save_test", "content": info_file.read_text(encoding="utf-8"), "priority": "high"}
+        status, res = self._post_json("/api/save-info", payload)
+        self.assertEqual(status, 200)
+        self.assertTrue(res.get("success"))
+
+        # Verify the file was updated correctly
+        content = info_file.read_text(encoding="utf-8")
+        self.assertIn("**Priority:** high", content)
+        self.assertIn("priority: low", content)  # Body unchanged
 
 
 if __name__ == "__main__":

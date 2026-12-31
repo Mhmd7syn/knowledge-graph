@@ -239,7 +239,9 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
         return referencing
 
     def _parse_info_md(self, info_path: Path, default_title: str) -> tuple[str, str, str, str]:
-        """Extract title, badge, status, and priority from info.md, applying spaced repetition auto-decay."""
+        """Extract title, badge, status, and priority from info.md metadata header, applying spaced repetition auto-decay.
+        Only parses line-anchored metadata keys at the top of the file before body sections,
+        ignoring fenced code blocks and prose content."""
         title = default_title
         badge = ""
         status = "todo"
@@ -254,40 +256,79 @@ class GraphRequestHandler(SimpleHTTPRequestHandler):
 
             lines = content.splitlines()
             completed_date = None
+            in_code_block = False
+            metadata_phase = True  # Stop parsing metadata after first non-metadata, non-title, non-blank line
 
             for line in lines:
                 stripped = line.strip()
+
+                # Track fenced code blocks
+                if stripped.startswith("```"):
+                    in_code_block = not in_code_block
+                    continue
+
                 if not stripped:
                     continue
 
+                if in_code_block:
+                    continue
+
+                # Title extraction (first # heading)
                 if stripped.startswith("# ") and title == default_title:
                     title = stripped[2:].strip()
                     continue
 
-                if "status" in stripped.lower():
-                    m_stat = re.search(r"status[:\*]+\s*([a-zA-Z0-9_\-]+)", stripped, re.IGNORECASE)
-                    if m_stat:
-                        status = m_stat.group(1).lower()
+                # Stop metadata phase on first body content line
+                if metadata_phase:
+                    # Check if this is a metadata line (key: value format at start of line) - case insensitive
+                    lower_stripped = stripped.lower()
+                    is_metadata_line = (
+                        lower_stripped.startswith("**status:**") or
+                        lower_stripped.startswith("status:") or
+                        lower_stripped.startswith("**priority:**") or
+                        lower_stripped.startswith("priority:") or
+                        lower_stripped.startswith("**badge:**") or
+                        lower_stripped.startswith("badge:") or
+                        lower_stripped.startswith("**completed:**") or
+                        lower_stripped.startswith("completed:") or
+                        lower_stripped.startswith("completed date:") or
+                        lower_stripped.startswith("completed_at:")
+                    )
+                    if not is_metadata_line:
+                        metadata_phase = False
+                        # Don't continue; let it fall through to check if it's title (already handled)
+                        continue
 
-                if "priority" in stripped.lower():
-                    m_prio = re.search(r"priority[:\*]+\s*([a-zA-Z0-9_\-]+)", stripped, re.IGNORECASE)
-                    if m_prio:
-                        cand_prio = m_prio.group(1).lower()
-                        if cand_prio in ("high", "normal", "low"):
-                            priority = cand_prio
+                # Only parse metadata during metadata phase
+                if metadata_phase:
+                    lower_stripped = stripped.lower()
+                    if lower_stripped.startswith("**status:**") or lower_stripped.startswith("status:"):
+                        m_stat = re.search(r"(?:\*\*Status:\*\*|Status:)[\s*]*([a-zA-Z0-9_\-]+)", stripped, re.IGNORECASE)
+                        if m_stat:
+                            cand_status = m_stat.group(1).lower()
+                            if cand_status in ("todo", "in-progress", "completed", "needs-review"):
+                                status = cand_status
 
-                if "badge" in stripped.lower():
-                    m_badge = re.search(r"badge[:\*]+\s*([^|\n*]+)", stripped, re.IGNORECASE)
-                    if m_badge:
-                        badge = m_badge.group(1).strip()
+                    if lower_stripped.startswith("**priority:**") or lower_stripped.startswith("priority:"):
+                        m_prio = re.search(r"(?:\*\*Priority:\*\*|Priority:)[\s*]*([a-zA-Z0-9_\-]+)", stripped, re.IGNORECASE)
+                        if m_prio:
+                            cand_prio = m_prio.group(1).lower()
+                            if cand_prio in ("high", "normal", "low"):
+                                priority = cand_prio
 
-                if "completed" in stripped.lower():
-                    m_comp = re.search(r"completed(?:\s*date|_at)?[:\*]+\s*([0-9]{4}-[0-9]{2}-[0-9]{2})", stripped, re.IGNORECASE)
-                    if m_comp:
-                        try:
-                            completed_date = datetime.strptime(m_comp.group(1), "%Y-%m-%d").date()
-                        except ValueError:
-                            pass
+                    if lower_stripped.startswith("**badge:**") or lower_stripped.startswith("badge:"):
+                        m_badge = re.search(r"(?:\*\*Badge:\*\*|Badge:)[\s*]*([^|\n*]+)", stripped, re.IGNORECASE)
+                        if m_badge:
+                            badge = m_badge.group(1).strip()
+
+                    if (lower_stripped.startswith("**completed:**") or lower_stripped.startswith("completed:")
+                        or lower_stripped.startswith("completed date:") or lower_stripped.startswith("completed_at:")):
+                        m_comp = re.search(r"(?:\*\*Completed:\*\*|Completed:|Completed Date:|Completed_At:)[\s*]*([0-9]{4}-[0-9]{2}-[0-9]{2})", stripped, re.IGNORECASE)
+                        if m_comp:
+                            try:
+                                completed_date = datetime.strptime(m_comp.group(1), "%Y-%m-%d").date()
+                            except ValueError:
+                                pass
 
             # Auto-decay logic: stations marked 'completed' decay to 'needs-review' after REVIEW_DECAY_DAYS (30 days / 1 month)
             if status == "completed":
