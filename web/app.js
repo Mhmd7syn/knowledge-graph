@@ -2324,12 +2324,10 @@
 
         const currentRel = getCurrentRelPath();
         if (currentRel === oldRel) {
-          await loadNodeOnDemand(newRel, true, 'none');
+          navigateToNode(newRel);
         } else {
-          await loadNodeOnDemand(currentRel, true, 'none');
+          navigateToNode(currentRel);
         }
-        updateProgressStats();
-        updateNextNodeRecommendation(getCurrentRelPath());
       } else {
         statusEl.textContent = `Error: ${data.error || 'Failed to rename station'}`;
       }
@@ -2423,9 +2421,7 @@
         fullGraphTreeData = null;
         clearNodeCache();
 
-        await loadNodeOnDemand(data.newPath, true, 'forward');
-        updateProgressStats();
-        updateNextNodeRecommendation(data.newPath);
+        navigateToNode(data.newPath);
       } else {
         statusEl.textContent = `Error: ${data.error || 'Failed to move station'}`;
       }
