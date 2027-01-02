@@ -3596,7 +3596,6 @@
     if (imageFileInput) imageFileInput.onchange = handleImageFileSelected;
 
     // Paste event listener for Ctrl+V image paste
-    const mdTextarea = document.getElementById('md-textarea');
     if (mdTextarea) mdTextarea.addEventListener('paste', handlePasteImage);
 
     // Extra Files Modal Controls
